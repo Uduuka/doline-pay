@@ -33,7 +33,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
             <p className="m-0">Doline never asks for your mobile money PIN. Enter it only on your own phone.</p>
             <p className="m-0 flex flex-wrap gap-x-5">
               <a className="py-2 text-white" href="https://wa.me/256777921033">WhatsApp +256 777 921 033</a>
-              <a className="py-2 text-white" href="mailto:davy.kyute@gmail.com">davy.kyute@gmail.com</a>
+              <a className="py-2 text-white" href="mailto:info@dolinesystems.com">info@dolinesystems.com</a>
               <a className="py-2 text-white" href="https://www.dolinesystems.com">dolinesystems.com</a>
             </p>
             <p className="m-0 text-[13px]">© {new Date().getFullYear()} Doline Technologies Limited, Kampala, Uganda</p>
