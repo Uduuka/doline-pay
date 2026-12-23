@@ -25,8 +25,10 @@ type Props = {
 
 /** One form for every charge but a store plan: what is being bought, the number to charge, the total. */
 export function ChargeForm({ card, overview: o, prices, config, unreachable, onRetry, payFrom, onPayFrom, starting, error, onPay }: Props) {
-  const [period, setPeriod] = useState<Period>("month");
-  const [boost, setBoost] = useState<"ad_promotion" | "ad_top">(o.open.ad_promotion ? "ad_promotion" : "ad_top");
+  const [pickedPeriod, setPeriod] = useState<Period>("month");
+  // Only what has a price is offered, so no choice can close the form.
+  const period: Period = prices.premiumYear ? pickedPeriod : "month";
+  const [boost, setBoost] = useState<"ad_promotion" | "ad_top">(o.open.ad_promotion && prices.promotionWeek ? "ad_promotion" : "ad_top");
   const [quantity, setQuantity] = useState(1);
   const targets = card === "boost" ? o.ads : [];
   const [picked, setPicked] = useState<string | null>(null);
@@ -101,7 +103,12 @@ export function ChargeForm({ card, overview: o, prices, config, unreachable, onR
       }}
     >
       {card === "premium" && (
-        <Chips<Period> legend="Pay" value={period} options={[{ value: "month", label: "Monthly" }, { value: "year", label: "Yearly" }]} onPick={setPeriod} />
+        <Chips<Period>
+          legend="Pay"
+          value={period}
+          options={[{ value: "month", label: "Monthly" }, ...(prices.premiumYear ? [{ value: "year" as const, label: "Yearly" }] : [])]}
+          onPick={setPeriod}
+        />
       )}
 
       {needsTarget && (
