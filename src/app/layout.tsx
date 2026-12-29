@@ -35,6 +35,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <a className="py-2 text-white" href="https://wa.me/256777921033">WhatsApp +256 777 921 033</a>
               <a className="py-2 text-white" href="mailto:info@dolinesystems.com">info@dolinesystems.com</a>
               <a className="py-2 text-white" href="https://www.dolinesystems.com">dolinesystems.com</a>
+              <a className="py-2 text-white" href="https://store.dolinesystems.com/privacy">Doline Store Privacy Policy</a>
             </p>
             <p className="m-0 text-[13px]">© {new Date().getFullYear()} Doline Technologies Limited, Kampala, Uganda</p>
           </div>
