@@ -136,7 +136,9 @@ function SignedIn({ who, prices, card, onCard }: { who: Who; prices: Prices; car
     load().then((r) => {
       if (!r) return;
       const mine = r.a.plan;
-      setPlan((c) => c ?? { plan: mine.plan === "free" ? "duka" : mine.plan, period: mine.period ?? "month", extraStores: r.a.extraStores });
+      // Someone who last paid for a plan from Kenya starts there.
+      const country = r.a.payments.find((x) => x.status === "succeeded")?.provider === "mpesa" ? "KE" : "UG";
+      setPlan((c) => c ?? { country, plan: mine.plan === "free" ? "duka" : mine.plan, period: mine.period ?? "month", extraStores: r.a.extraStores });
       // Reopened while a prompt is still on the phone: carry on waiting for it.
       const waiting = merge(r.a, r.o).find((x) => x.status === "pending" && Date.now() - Date.parse(x.created_at) < RESUME_MS);
       if (waiting) setCheckout((c) => (c.step === "choosing" ? { step: "waiting", payment: waiting, since: Date.parse(waiting.created_at) } : c));
@@ -157,7 +159,8 @@ function SignedIn({ who, prices, card, onCard }: { who: Who; prices: Prices; car
         load();
         return;
       }
-      setCheckout((c) => (c.step === "waiting" ? { ...c } : c)); // redraws, so a long wait shows
+      // Redraws, so a long wait shows, and what the network has said so far.
+      setCheckout((c) => (c.step === "waiting" ? { ...c, payment: p ?? c.payment } : c));
       timer = setTimeout(ask, POLL_MS);
     };
     timer = setTimeout(ask, POLL_MS);
@@ -187,6 +190,8 @@ function SignedIn({ who, prices, card, onCard }: { who: Who; prices: Prices; car
   const clear = () => setCheckout({ step: "choosing", error: null });
   const pick = (id: CardId | null) => {
     clear();
+    // Only store plans are paid for from Kenya, and 07XX is another person's number in Uganda.
+    if (plan?.country === "KE") setPayFrom({ network: null, number: "" });
     onCard(id);
   };
   const openReceipt = (p: AnyPayment) => {

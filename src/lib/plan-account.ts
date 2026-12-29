@@ -24,12 +24,14 @@ export function accountClient(): SupabaseClient {
 export type PaidPlan = Exclude<PlanCode, "free">;
 export const PAID_PLANS: PaidPlan[] = ["duka", "business", "chain"];
 export type Period = "month" | "year";
-export type Network = "mtn" | "airtel";
+export type Country = "UG" | "KE";
+export type Network = "mtn" | "airtel" | "mpesa";
+/** Uganda's. Kenya has only M-Pesa. */
 export const NETWORKS: { code: Network; label: string; prefixes: string[] }[] = [
   { code: "mtn", label: "MTN MoMo", prefixes: ["76", "77", "78", "79", "39"] },
   { code: "airtel", label: "Airtel Money", prefixes: ["70", "74", "75", "20"] },
 ];
-export const networkLabel = (code: string) => NETWORKS.find((n) => n.code === code)?.label ?? "Mobile money";
+export const networkLabel = (code: string) => (code === "mpesa" ? "M-Pesa" : (NETWORKS.find((n) => n.code === code)?.label ?? "Mobile money"));
 
 /** A plan's prices and limits, as `plan_limits` has them now. */
 export type PlanRow = {
@@ -73,9 +75,10 @@ export type Payment = {
   completed_at: string | null;
 };
 
-export type PaymentConfig = { available: boolean; simulated: boolean; providers: Network[] };
+/** `kenya` is missing from a cloud that doesn't take M-Pesa yet. */
+export type PaymentConfig = { available: boolean; simulated: boolean; providers: Network[]; kenya?: { available: boolean; simulated: boolean } };
 
-export type Account = { plan: MyPlan; extraStores: number; plans: PlanRow[]; payments: Payment[] };
+export type Account = { plan: MyPlan; extraStores: number; plans: PlanRow[]; /** The same plans at Kenya's prices; empty when there are none. */ kenyaPlans: PlanRow[]; payments: Payment[] };
 
 /** Refused before it started, or the cloud couldn't be reached. `code` is the function's. */
 export class PaymentRefused extends Error {
@@ -105,7 +108,7 @@ export const paymentStatus = (id: string) => call<{ payment: Payment }>({ action
 /** The account's plan, what plans cost now, and its latest payments. RLS returns only its own rows. */
 export async function loadAccount(): Promise<Account> {
   const db = accountClient();
-  const [plan, sub, plans, payments] = await Promise.all([
+  const [plan, sub, plans, payments, kenya] = await Promise.all([
     db.rpc("my_plan"),
     db.from("subscriptions").select("extra_stores").maybeSingle(),
     db.from("plan_limits").select("plan,monthly_price,extra_store_price,currency,stores,devices,devices_per_store,staff,items,listings").order("rank"),
@@ -114,28 +117,49 @@ export async function loadAccount(): Promise<Account> {
       .select("id,plan,period,extra_stores,amount,credit,currency,provider,msisdn,status,failure_reason,simulated,period_starts_at,period_ends_at,created_at,completed_at")
       .order("created_at", { ascending: false })
       .limit(20),
+    // Not having these must not stop the page: Uganda's prices are in plan_limits.
+    db.from("doline_pricings").select("key,amount,currency").like("key", "store.%_kes"),
   ]);
   const error = plan.error ?? sub.error ?? plans.error ?? payments.error;
   if (error) throw error;
   const mine = plan.data as MyPlan;
+  const rows = (plans.data ?? []) as PlanRow[];
   return {
     plan: mine,
     extraStores: mine.plan === "chain" ? ((sub.data?.extra_stores as number | undefined) ?? 0) : 0,
-    plans: (plans.data ?? []) as PlanRow[],
+    plans: rows,
+    kenyaPlans: atKenyaPrices(rows, (kenya.data ?? []) as { key: string; amount: number; currency: string }[]),
     payments: (payments.data ?? []) as Payment[],
   };
 }
 
+function atKenyaPrices(rows: PlanRow[], prices: { key: string; amount: number; currency: string }[]): PlanRow[] {
+  const of = (key: string) => prices.find((p) => p.key === `store.${key}_kes`);
+  return rows.flatMap((r) => {
+    const p = of(r.plan);
+    if (!p || !(Number(p.amount) > 0)) return [];
+    return [{ ...r, monthly_price: Number(p.amount), currency: p.currency, extra_store_price: r.plan === "chain" ? (of("chain_extra_store")?.amount ?? null) : null }];
+  });
+}
+
 // ------------------------------------------------------------------ numbers and prices
 
-/** A Uganda number as 2567XXXXXXXX, however it was typed; null when it isn't a whole one. */
-export function parseNumber(raw: string): string | null {
+/**
+ * A number as 2567XXXXXXXX or 2547XXXXXXXX, however it was typed; null when it isn't a whole one. 07XX is
+ * written the same way in both countries, so the country has to be known.
+ */
+export function parseNumber(raw: string, country: Country = "UG"): string | null {
   const d = raw.replace(/\D/g, "");
+  if (country === "KE") {
+    const rest = d.startsWith("254") ? d.slice(3) : d.startsWith("0") ? d.slice(1) : d;
+    return /^[17]\d{8}$/.test(rest) ? `254${rest}` : null;
+  }
   const national = d.startsWith("256") ? d.slice(3) : d.startsWith("0") ? d.slice(1) : d;
   return national.length === 9 ? `256${national}` : null;
 }
 
-export const networkOf = (msisdn: string): Network | null => NETWORKS.find((n) => n.prefixes.includes(msisdn.slice(3, 5)))?.code ?? null;
+export const networkOf = (msisdn: string): Network | null =>
+  msisdn.startsWith("254") ? "mpesa" : (NETWORKS.find((n) => n.prefixes.includes(msisdn.slice(3, 5)))?.code ?? null);
 
 /** "0772 123 456". */
 export const localNumber = (msisdn: string) => `0${msisdn.slice(3, 6)} ${msisdn.slice(6, 9)} ${msisdn.slice(9)}`;
@@ -182,7 +206,7 @@ export const PAYMENTS_NOT_OPEN = "Paying by mobile money opens soon. Until then,
 export function refusalText(code: string): string {
   switch (code) {
     case "bad_number":
-      return "That isn't a whole Uganda mobile number. Check it and try again.";
+      return "That isn't a whole mobile number. Check it and try again.";
     case "wrong_network":
       return "That number isn't on the network you chose. Pick the other one, or another number.";
     case "payments_not_open":
@@ -209,7 +233,7 @@ export function failureText(reason: string | null): string {
     case "insufficient_funds":
       return "There wasn't enough money on that line. Top up, then try again.";
     case "timeout":
-      return "The prompt ran out before it was approved. Nothing was charged; try again.";
+      return "The prompt ran out before it was approved. Check your mobile money messages, and try again if you weren't charged.";
     case "unconfirmed":
       return "The network hasn't told us whether this payment went through. If you were charged, your plan starts by itself once it confirms. Check your mobile money messages before paying again.";
     case "unknown_number":
