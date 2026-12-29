@@ -136,8 +136,8 @@ function SignedIn({ who, prices, card, onCard }: { who: Who; prices: Prices; car
     load().then((r) => {
       if (!r) return;
       const mine = r.a.plan;
-      // Someone who last paid for a plan from Kenya starts there.
-      const country = r.a.payments.find((x) => x.status === "succeeded")?.provider === "mpesa" ? "KE" : "UG";
+      // Starts in the country of the latest plan payment, even one that failed: it may be tried again.
+      const country = r.a.payments[0]?.provider === "mpesa" ? "KE" : "UG";
       setPlan((c) => c ?? { country, plan: mine.plan === "free" ? "duka" : mine.plan, period: mine.period ?? "month", extraStores: r.a.extraStores });
       // Reopened while a prompt is still on the phone: carry on waiting for it.
       const waiting = merge(r.a, r.o).find((x) => x.status === "pending" && Date.now() - Date.parse(x.created_at) < RESUME_MS);
