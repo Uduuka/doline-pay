@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Icon } from "@/components/icons";
 import {
   type Account,
+  type Country,
   day,
   extraStoresText,
   localNumber,
@@ -25,7 +26,8 @@ import {
 } from "@/lib/plan-account";
 import { PLAN_LABELS } from "@/lib/pricing";
 
-export type Choice = { plan: PaidPlan; period: Period; extraStores: number; network: Network | null; number: string };
+/** No country means Uganda. */
+export type Choice = { country?: Country; plan: PaidPlan; period: Period; extraStores: number; network: Network | null; number: string };
 
 /* Copied from doline-store-web: change them together. */
 const MAX_EXTRA_STORES = 50;
@@ -46,30 +48,35 @@ type Props = {
 export function PlanForm({ account, choice, onChange, config, unreachable, onRetry, starting, error, onPay }: Props) {
   const [touched, setTouched] = useState(false);
   const set = (c: Partial<Choice>) => onChange({ ...choice, ...c });
-  const rows = PAID_PLANS.map((p) => account.plans.find((r) => r.plan === p)).filter((r): r is PlanRow => !!r);
+  const kenyaOpen = !!config?.kenya?.available && account.kenyaPlans.length > 0;
+  const country: Country = choice.country === "KE" && kenyaOpen ? "KE" : "UG";
+  const kenya = country === "KE";
+  /** What this caller can do in the chosen country. */
+  const here = kenya ? config!.kenya! : config;
+  const rows = PAID_PLANS.map((p) => (kenya ? account.kenyaPlans : account.plans).find((r) => r.plan === p)).filter((r): r is PlanRow => !!r);
   const row = rows.find((r) => r.plan === choice.plan);
   const extra = choice.plan === "chain" ? choice.extraStores : 0;
   const price = row ? priceOf(row, choice.period, extra) : null;
 
-  const msisdn = parseNumber(choice.number);
+  const msisdn = parseNumber(choice.number, country);
   const ofNumber = msisdn ? networkOf(msisdn) : null;
-  const chosen = choice.network ?? ofNumber;
-  const mismatch = !!ofNumber && !!choice.network && ofNumber !== choice.network;
-  const closed = !!chosen && !!config?.available && !config.providers.includes(chosen);
+  const chosen = kenya ? "mpesa" : (choice.network ?? ofNumber);
+  const mismatch = !kenya && !!ofNumber && !!choice.network && ofNumber !== choice.network;
+  const closed = !kenya && !!chosen && !!config?.available && !config.providers.includes(chosen);
 
   const mine = account.plan;
   const running = mine.plan !== "free" && mine.status === "active";
   const same = running && mine.plan === choice.plan && account.extraStores === extra;
   const endless = running && !mine.expires_at;
   const over = row ? overLimits(row, extra, mine.usage) : [];
-  const ready = !!config?.available && !!row && !!msisdn && !!ofNumber && !mismatch && !closed && !endless && !starting;
+  const ready = !!here?.available && !!row && !!msisdn && !!ofNumber && !mismatch && !closed && !endless && !starting;
 
   // A greyed-out Pay says what it's waiting for.
   const payLabel = starting
     ? "Starting…"
     : endless
       ? "Nothing to pay"
-      : config && !config.available
+      : here && !here.available
         ? "Payments open soon"
         : closed
           ? "Choose the other network"
@@ -86,7 +93,7 @@ export function PlanForm({ account, choice, onChange, config, unreachable, onRet
     : blank || (!msisdn && !touched)
       ? "The phone with this number gets a prompt to approve with its PIN."
       : !msisdn
-        ? "Enter the whole number, like 0772 123 456."
+        ? `Enter the whole number, like ${kenya ? "0712 345 678" : "0772 123 456"}.`
         : !ofNumber
           ? "That doesn't look like an MTN or Airtel number."
           : mismatch
@@ -111,6 +118,22 @@ export function PlanForm({ account, choice, onChange, config, unreachable, onRet
       }}
     >
       <h2 className="m-0 text-2xl font-extrabold text-ink-strong">{running ? "Renew or change plan" : "Choose a plan"}</h2>
+
+      {kenyaOpen && (
+        <Chips<Country>
+          legend="Pay from"
+          value={country}
+          options={[
+            { value: "UG", label: "Uganda" },
+            { value: "KE", label: "Kenya" },
+          ]}
+          onPick={(c) => {
+            if (c === country) return;
+            setTouched(false);
+            set({ country: c, network: null, number: "" }); // 07XX means another number there
+          }}
+        />
+      )}
 
       <fieldset className="m-0 flex min-w-0 flex-col gap-2 border-0 p-0">
         <legend className="label mb-2 p-0">Plan</legend>
@@ -178,20 +201,22 @@ export function PlanForm({ account, choice, onChange, config, unreachable, onRet
         </div>
       )}
 
-      <Chips<Network>
-        legend="Mobile money"
-        value={chosen}
-        options={NETWORKS.map((n) => ({ value: n.code, label: n.label }))}
-        onPick={(network) => set({ network })}
-      />
+      {!kenya && (
+        <Chips<Network>
+          legend="Mobile money"
+          value={chosen}
+          options={NETWORKS.map((n) => ({ value: n.code, label: n.label }))}
+          onPick={(network) => set({ network })}
+        />
+      )}
 
       <label className="flex flex-col gap-1.5">
-        <span className="label">Number to charge</span>
+        <span className="label">{kenya ? "M-Pesa number to charge" : "Number to charge"}</span>
         <input
           className="field"
           type="tel"
           autoComplete="tel"
-          placeholder="0772 123 456"
+          placeholder={kenya ? "0712 345 678" : "0772 123 456"}
           maxLength={20}
           value={choice.number}
           aria-invalid={numberBad}
@@ -231,10 +256,10 @@ export function PlanForm({ account, choice, onChange, config, unreachable, onRet
             Try again
           </button>
         </div>
-      ) : config && !config.available ? (
+      ) : here && !here.available ? (
         <Note>{PAYMENTS_NOT_OPEN}</Note>
-      ) : config?.simulated ? (
-        <Note>Test mode: no money moves.</Note>
+      ) : here?.simulated ? (
+        <Note>Test mode: {kenya ? "use Safaricom's test number, not your own." : "no money moves."}</Note>
       ) : null}
 
       {error && (

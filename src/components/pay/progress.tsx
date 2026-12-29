@@ -6,22 +6,38 @@ import { type AnyPayment, isCharge, paymentFailure, paymentTitle } from "@/lib/c
 import { day, localNumber, money, networkLabel } from "@/lib/plan-account";
 
 export function Waiting({ payment: p, long, onLeave }: { payment: AnyPayment; long: boolean; onLeave: () => void }) {
+  // The network says nobody answered, but the cloud is still making sure (plan-payments, MPESA_TIMEOUT_MINUTES).
+  const checking = p.status === "pending" && p.failure_reason === "timeout";
   return (
     <section ref={bringIntoView} role="status" className="card flex flex-col gap-4 sm:p-7">
       <div className="flex items-center gap-3">
         <span className="size-7 flex-none animate-spin rounded-full border-4 border-primary-container border-t-primary" aria-hidden="true" />
-        <h2 className="m-0 text-2xl font-extrabold text-ink-strong">Approve on your phone</h2>
+        <h2 className="m-0 text-2xl font-extrabold text-ink-strong">{checking ? "Checking your payment" : "Approve on your phone"}</h2>
       </div>
-      <p className="m-0 leading-relaxed">
-        {networkLabel(p.provider)} has sent a prompt to <strong>{localNumber(p.msisdn)}</strong> for <strong>{money(p.amount, p.currency)}</strong>. Enter your
-        PIN there to pay for {paymentTitle(p)}.
-      </p>
-      <p className="m-0 text-sm text-ink-2">No prompt yet? Check the phone is on, has signal and the number is right.</p>
-      {long && <Note>Still waiting for the phone. If you approved it, it can take a few minutes. Don&apos;t pay again yet.</Note>}
+      {checking ? (
+        <>
+          <p className="m-0 leading-relaxed">
+            {networkLabel(p.provider)} says nobody answered the prompt on <strong>{localNumber(p.msisdn)}</strong> for{" "}
+            <strong>{money(p.amount, p.currency)}</strong>. We&apos;re making sure it wasn&apos;t paid, which takes about 10 minutes.
+          </p>
+          <Note>Don&apos;t pay again yet, or you could be charged twice.</Note>
+        </>
+      ) : (
+        <>
+          <p className="m-0 leading-relaxed">
+            {networkLabel(p.provider)} has sent a prompt to <strong>{localNumber(p.msisdn)}</strong> for <strong>{money(p.amount, p.currency)}</strong>. Enter
+            your PIN there to pay for {paymentTitle(p)}.
+          </p>
+          <p className="m-0 text-sm text-ink-2">No prompt yet? Check the phone is on, has signal and the number is right.</p>
+        </>
+      )}
+      {long && !checking && <Note>Still waiting for the phone. If you approved it, it can take a few minutes. Don&apos;t pay again yet.</Note>}
       <button type="button" className="btn btn-tonal w-full" onClick={onLeave}>
         Leave it waiting
       </button>
-      <p className="m-0 text-sm text-ink-2">If you leave, the payment still goes through once it&apos;s approved.</p>
+      <p className="m-0 text-sm text-ink-2">
+        {checking ? "If you leave, we keep checking. If it was paid, what you paid for starts by itself." : "If you leave, the payment still goes through once it's approved."}
+      </p>
     </section>
   );
 }
